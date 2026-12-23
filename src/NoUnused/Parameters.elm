@@ -215,7 +215,7 @@ type alias ModuleContext =
     , locationsToIgnoreForRecursiveArguments : LocationsToIgnore
     , functionCallsWithArguments : Dict FunctionName (List CallSite)
     , functionCallsWithArgumentsForOtherModules : Dict ( ModuleName, FunctionName ) (List CallSite)
-    , locationsToIgnoreFunctionCalls : List Location
+    , locationsToIgnoreFunctionCalls : Set ( Int, Int )
     , functionsFromOtherModulesToFix : Set ( ModuleName, FunctionName )
     }
 
@@ -301,7 +301,7 @@ fromProjectToModule =
             , locationsToIgnoreForRecursiveArguments = Dict.empty
             , functionCallsWithArguments = Dict.empty
             , functionCallsWithArgumentsForOtherModules = Dict.empty
-            , locationsToIgnoreFunctionCalls = []
+            , locationsToIgnoreFunctionCalls = Set.empty
             , functionsFromOtherModulesToFix =
                 Dict.foldl
                     (\moduleName { args } set ->
@@ -588,7 +588,7 @@ declarationEnterVisitor (Node _ node) context =
             , functionCallsWithArguments = context.functionCallsWithArguments
             , functionCallsWithArgumentsForOtherModules = context.functionCallsWithArgumentsForOtherModules
             , functionsFromOtherModulesToFix = context.functionsFromOtherModulesToFix
-            , locationsToIgnoreFunctionCalls = []
+            , locationsToIgnoreFunctionCalls = Set.empty
             }
 
         _ ->
@@ -961,7 +961,7 @@ letDeclarationExitVisitor _ (Node _ letDeclaration) context =
 
 registerFunctionCallReference : FunctionName -> Range -> List (Node Expression) -> ModuleContext -> ModuleContext
 registerFunctionCallReference fnName fnRange arguments context =
-    if isVariableOrFunctionName fnName && not (List.member fnRange.start context.locationsToIgnoreFunctionCalls) then
+    if isVariableOrFunctionName fnName && not (Set.member (locationKey fnRange.start) context.locationsToIgnoreFunctionCalls) then
         case ModuleNameLookupTable.moduleNameAt context.lookupTable fnRange of
             Just [] ->
                 let
@@ -983,7 +983,7 @@ registerFunctionCallReference fnName fnRange arguments context =
                 in
                 { context
                     | locationsToIgnoreForRecursiveArguments = locationsToIgnoreForRecursiveArguments
-                    , locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls
+                    , locationsToIgnoreFunctionCalls = Set.insert (locationKey fnRange.start) context.locationsToIgnoreFunctionCalls
                     , functionCallsWithArguments = functionCallsWithArguments
                 }
 
@@ -992,13 +992,18 @@ registerFunctionCallReference fnName fnRange arguments context =
                     fnName
                     fnRange
                     arguments
-                    { context | locationsToIgnoreFunctionCalls = fnRange.start :: context.locationsToIgnoreFunctionCalls }
+                    { context | locationsToIgnoreFunctionCalls = Set.insert (locationKey fnRange.start) context.locationsToIgnoreFunctionCalls }
 
             Nothing ->
                 context
 
     else
         context
+
+
+locationKey : Location -> ( Int, Int )
+locationKey { row, column } =
+    ( row, column )
 
 
 registerExternalFunctionReference : ModuleName -> FunctionName -> Range -> List (Node Expression) -> ModuleContext -> ModuleContext
